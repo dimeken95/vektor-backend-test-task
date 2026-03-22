@@ -12,10 +12,25 @@ go run ./cmd/server
 
 По умолчанию слушает `:50051`, SQLite-файл — `data/shipments.db` (каталог `data` создаётся автоматически).
 
-Переменные окружения:
+Переменные окружения (конфигурация в `internal/config`):
 
-- `SHIPMENT_GRPC_ADDR` — адрес прослушивания (например `:9090`).
-- `SHIPMENT_DB_DSN` — DSN для драйвера `modernc.org/sqlite` (например `file:data/shipments.db`).
+| Переменная | Назначение | По умолчанию |
+|------------|------------|--------------|
+| `SHIPMENT_GRPC_ADDR` | Адрес прослушивания gRPC | `:50051` |
+| `SHIPMENT_DB_DSN` | DSN SQLite (`modernc.org/sqlite`) | `file:data/shipments.db` |
+| `SHIPMENT_LOG_LEVEL` | `debug` / `info` / `warn` / `error` | `info` |
+| `SHIPMENT_LOG_FORMAT` | `text` или `json` | `text` |
+| `SHIPMENT_ENV` | Если `production`, лог по умолчанию JSON | — |
+
+Логи структурированы через стандартный `log/slog` (текст или JSON). Для локального запуска с дефолтным DSN каталог `data` создаётся автоматически.
+
+## Docker
+
+```bash
+docker compose up --build
+```
+
+Сервис на порту `50051`, данные в volume `shipment-data` (`/app/data` в контейнере).
 
 ## Тесты
 
@@ -23,7 +38,10 @@ go run ./cmd/server
 go test ./...
 ```
 
-Доменные правила переходов статусов покрыты в `internal/domain`.
+- **Домен**: `internal/domain` — жизненный цикл и таблица переходов.
+- **Application**: `internal/application` — сценарии с in-memory репозиторием.
+- **Интеграция SQLite**: `internal/infrastructure/sqlite` — реальный файл БД во временном каталоге.
+- **Интеграция gRPC**: `internal/infrastructure/grpcadapter` — bufconn + реальный SQLite, полный сценарий RPC.
 
 ## Генерация кода из Proto
 
@@ -50,7 +68,8 @@ protoc -I proto \
 - **`internal/infrastructure/sqlite`** — реализация репозитория (SQLite, транзакции при создании и при добавлении события).
 - **`internal/infrastructure/grpcadapter`** — маппинг protobuf ↔ домен, коды gRPC.
 - **`api/shipment/v1`** — сгенерированные типы и сервис из `.proto`.
-- **`cmd/server`** — сборка зависимостей и запуск gRPC-сервера.
+- **`internal/config`** — загрузка настроек из окружения, фабрика логгера, юнит-тесты на значения по умолчанию.
+- **`cmd/server`** — сборка зависимостей, `slog`, gRPC с интерцептором логирования вызовов.
 
 ## Допущения и правила
 

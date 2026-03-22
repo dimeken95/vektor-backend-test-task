@@ -1,4 +1,4 @@
-.PHONY: proto build test run
+.PHONY: proto build test run docker-build docker-up
 
 PROTOC_GEN_GO ?= $(shell go env GOPATH)/bin/protoc-gen-go
 PROTOC_GEN_GO_GRPC ?= $(shell go env GOPATH)/bin/protoc-gen-go-grpc
@@ -21,3 +21,9 @@ test:
 
 run:
 	go run ./cmd/server
+
+docker-build:
+	docker compose build
+
+docker-up:
+	docker compose up --build

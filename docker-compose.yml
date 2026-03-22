@@ -1,0 +1,16 @@
+services:
+  shipment-api:
+    build: .
+    ports:
+      - "50051:50051"
+    environment:
+      SHIPMENT_GRPC_ADDR: ":50051"
+      SHIPMENT_DB_DSN: "file:/app/data/shipments.db"
+      SHIPMENT_LOG_FORMAT: "json"
+      SHIPMENT_LOG_LEVEL: "info"
+    volumes:
+      - shipment-data:/app/data
+    restart: unless-stopped
+
+volumes:
+  shipment-data:
