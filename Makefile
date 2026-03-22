@@ -1,8 +1,5 @@
 .PHONY: proto build test run docker-build docker-up
 
-PROTOC_GEN_GO ?= $(shell go env GOPATH)/bin/protoc-gen-go
-PROTOC_GEN_GO_GRPC ?= $(shell go env GOPATH)/bin/protoc-gen-go-grpc
-
 proto:
 	@mkdir -p api/shipment/v1
 	protoc -I proto \

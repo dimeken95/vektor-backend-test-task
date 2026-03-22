@@ -1,156 +1,149 @@
-# План работы: Shipment gRPC Microservice (Vektor)
+# Plan: Shipment gRPC microservice (Vektor)
 
-**Источник:** тестовое задание Backend Developer — микросервис отслеживания отправлений (gRPC).  
-**Ориентир по времени:** ~8 часов.  
-**Цель плана:** двигаться по этапам, фиксировать прогресс и не перегружать контекст одним большим шагом.
-
----
-
-## Этап 0 — Подготовка и фиксация решений
-
-- [ ] Инициализировать Git-репозиторий (если ещё нет): **первый коммит до реализации** — пустой проект / заготовка.
-- [ ] Зафиксировать в черновике (или сразу в README) **допущения**:
-  - жизненный цикл статусов и допустимые переходы;
-  - типы полей (деньги: `decimal` / минорные единицы / `string`);
-  - идентификаторы (UUID vs автоинкремент);
-  - что считать «дубликатом» события (запрет повтора того же статуса подряд и т.д.).
-- [ ] Выбрать стек инфраструктуры по умолчанию: **хранилище** (например SQLite для простоты или Postgres) — с **интерфейсом репозитория**, чтобы домен не знал реализацию.
-
-**Критерий готовности:** есть репозиторий и список допущений, по которым можно писать код без постоянных переделок.
+**Source:** backend take-home — shipment tracking over gRPC.  
+**Time budget:** ~8 hours.  
+**Goal:** work in stages, track progress, avoid one huge chunk of work.
 
 ---
 
-## Этап 1 — Каркас проекта и слоистая структура
+## Stage 0 — Prep and decisions
 
-- [ ] Создать модуль Go (`go mod init`), базовую структуру папок под **разделение слоёв**, например:
-  - `domain` — сущности, правила переходов, ошибки домена;
-  - `application` (или `usecase`) — сценарии: создать отправление, добавить событие, получить детали/историю;
-  - `infrastructure` — gRPC-адаптер, БД, маппинг DTO ↔ домен;
-  - `cmd/server` — точка входа, wiring зависимостей.
-- [ ] Настроить генерацию из `.proto` (`buf` или `protoc` + `go-grpc`), скрипт/Makefile цель `generate`.
-- [ ] Коммит: `chore: project setup` (или аналогично).
+- [ ] Init Git if needed: **first commit before real implementation** can be scaffold only.
+- [ ] Write down **assumptions** (draft or README):
+  - status lifecycle and allowed transitions;
+  - money representation (`decimal` / minor units / `string`);
+  - IDs (UUID vs auto-increment);
+  - what counts as a duplicate event (e.g. same status twice in a row).
+- [ ] Pick default storage (e.g. SQLite or Postgres) behind a **repository interface** so domain stays unaware.
 
-**Критерий готовности:** `go build ./...` проходит, структура отражает домен / приложение / инфраструктуру.
-
----
-
-## Этап 2 — Контракт API (Protocol Buffers)
-
-- [ ] Описать сервис и сообщения в `.proto`:
-  - создание отправления (вход: поля из ТЗ + при необходимости идемпотентность по reference number — задокументировать);
-  - получение деталей по идентификатору (и/или по reference — по вашему решению);
-  - добавление события смены статуса;
-  - получение истории событий (пагинация опционально).
-- [ ] Согласовать **enum статусов** в proto с доменной моделью (расширяемость — новые значения в enum + правила в домене).
-- [ ] Сгенерировать Go-код, убедиться что импорты и пакеты консистентны.
-- [ ] Коммит: `feat: protobuf definitions` (или `proto: ...`).
-
-**Критерий готовности:** контракт стабилен enough для реализации сервера; спорные места описаны в README.
+**Done when:** repo exists and assumptions are written so you are not constantly redoing design.
 
 ---
 
-## Этап 3 — Доменная модель и правила жизненного цикла
+## Stage 1 — Project skeleton
 
-- [ ] Сущность **Shipment**: reference number, origin, destination, current status, driver/unit, amount, driver revenue + связь с историей событий (в памяти модели или через репозиторий — на ваш выбор, но правила — в домене).
-- [ ] Начальный статус при создании: **`pending`** (как в ТЗ).
-- [ ] Модель **события** (status change / log): время, тип статуса, при необходимости метаданные.
-- [ ] Реализовать **state machine** или явный граф переходов:
-  - разрешённые переходы из каждого статуса;
-  - отклонение нелогичных переходов с понятной доменной ошибкой;
-  - обновление `current status` только после валидации события;
-  - правила против дубликатов/абсурдных обновлений — по смыслу TMS, задокументировать.
-- [ ] Юнит-тесты домена (без gRPC и БД): **создание**, **валидные переходы**, **невалидные переходы** (минимум из раздела 7 ТЗ).
-- [ ] Коммит: `feat: domain model and shipment lifecycle`.
+- [ ] `go mod init`, folder layout for **layers**, e.g.:
+  - `domain` — entities, transition rules, domain errors;
+  - `application` (or `usecase`) — create shipment, add event, get details/history;
+  - `infrastructure` — gRPC adapter, DB, DTO mapping;
+  - `cmd/server` — entrypoint, wiring.
+- [ ] Proto generation (`buf` or `protoc` + go-grpc), Makefile/script target if useful.
+- [ ] Commit: `chore: project setup` (or similar).
 
-**Критерий готовности:** доменные тесты зелёные; ядро не импортирует gRPC/драйвер БД.
+**Done when:** `go build ./...` passes; layout reflects domain / app / infra.
 
 ---
 
-## Этап 4 — Порты и use cases (application layer)
+## Stage 2 — API contract (protobuf)
 
-- [ ] Интерфейсы репозитория (порты): сохранить/найти отправление, добавить событие, прочитать историю.
-- [ ] Реализовать сценарии:
+- [ ] Define service and messages in `.proto`:
+  - create shipment (fields per spec; document idempotency on reference if you add it);
+  - get by id (and/or by reference — your call);
+  - add status event;
+  - list event history (pagination optional).
+- [ ] Align status **enum** in proto with domain (new values = enum + domain rules).
+- [ ] Generate Go, fix imports/packages.
+- [ ] Commit: `feat: protobuf definitions` (or `proto: ...`).
+
+**Done when:** contract is stable enough to implement the server; ambiguities documented in README.
+
+---
+
+## Stage 3 — Domain model and lifecycle
+
+- [ ] **Shipment** entity: reference, origin, destination, current status, driver/unit, amounts + link to event history (in memory vs repo — your call; rules stay in domain).
+- [ ] Initial status **`pending`** (per spec).
+- [ ] **Event** model (status change / log): time, status, optional metadata.
+- [ ] **State machine** or explicit transition graph:
+  - allowed transitions per status;
+  - reject bad transitions with clear domain errors;
+  - update current status only after a valid event;
+  - duplicate / nonsense rules — document for a TMS-like flow.
+- [ ] Domain unit tests (no gRPC/DB): **create**, **valid transitions**, **invalid transitions** (per spec §7).
+- [ ] Commit: `feat: domain model and shipment lifecycle`.
+
+**Done when:** domain tests green; core imports neither gRPC nor DB drivers.
+
+---
+
+## Stage 4 — Ports and application layer
+
+- [ ] Repository interface: save/find shipment, append event, read history.
+- [ ] Use cases:
   - CreateShipment;
-  - GetShipment (детали);
-  - AppendStatusEvent (с делегированием валидации в домен);
-  - ListShipmentEvents / GetHistory.
-- [ ] Обработка «не найдено», конфликт reference number (если введёте уникальность) — на уровне use case + доменные ошибки.
-- [ ] Коммит: `feat: application use cases`.
+  - GetShipment;
+  - Add status event (validation delegated to domain);
+  - List events / history.
+- [ ] Not-found and reference conflict (if unique) at use-case level with domain errors.
+- [ ] Commit: `feat: application use cases`.
 
-**Критерий готовности:** use cases тестируемы с моками репозитория (по желанию в этом же этапе или следующем).
-
----
-
-## Этап 5 — Инфраструктура: хранение и gRPC-сервер
-
-- [ ] Реализация репозитория на выбранной БД (схема таблиц: shipments, shipment_events; миграции при необходимости).
-- [ ] Маппинг: домен ↔ строки БД; транзакции при добавлении события + обновлении текущего статуса (консистентность).
-- [ ] gRPC handler: вызов use cases, маппинг ошибок домена в `codes.InvalidArgument` / `NotFound` / `FailedPrecondition` и т.д.
-- [ ] Точка входа: конфиг подключения к БД, graceful shutdown.
-- [ ] Коммиты по логике: `feat: storage implementation`, `feat: grpc server` (или объединённо, если маленький объём — но история должна оставаться осмысленной).
-
-**Критерий готовности:** ручная или простая проверка через `grpcurl`/клиент — создание, чтение, события, история.
+**Done when:** use cases testable with a mock/in-memory repo (this stage or next).
 
 ---
 
-## Этап 6 — Тестирование и полировка
+## Stage 5 — Infra: storage and gRPC server
 
-- [ ] Убедиться, что **основной упор** — тесты домена (уже с этапа 3); при необходимости добавить тесты use case с in-memory/mock repo.
-- [ ] Опционально (в рамках 8 ч): интеграционный тест репозитория или сервера на SQLite in-memory.
-- [ ] Прогнать `go test ./...`, исправить гонки и утечки контекста.
-- [ ] Коммит: `test: ...`.
+- [ ] Repository on chosen DB (tables `shipments`, `shipment_events`; migrations if needed).
+- [ ] Map domain ↔ rows; transactions when appending event + updating current status.
+- [ ] gRPC handlers calling use cases; map domain errors to `InvalidArgument` / `NotFound` / `FailedPrecondition`, etc.
+- [ ] Entrypoint: DB config, graceful shutdown.
+- [ ] Commits: `feat: storage`, `feat: grpc server` (or combined if tiny — keep history readable).
 
-**Критерий готовности:** ТЗ п.7 закрыт; регрессии по переходам статусов ловятся тестами.
-
----
-
-## Этап 7 — README и сдача
-
-- [ ] **README** (обязательно по ТЗ):
-  - как запустить сервис;
-  - как запустить тесты;
-  - обзор архитектуры (диаграмма текстом или mermaid — по желанию);
-  - решения по дизайну и **все допущения**;
-  - пример вызова RPC (команды `grpcurl` или описание клиента).
-- [ ] Проверить наличие всех `.proto` в репозитории.
-- [ ] Пройтись по истории Git: инкрементальные коммиты, без одного «всё сразу».
-- [ ] Финальный коммит: `docs: readme` (при необходимости).
-
-**Критерий готовности:** человек без вашего контекста может поднять сервис и прогнать тесты по инструкции.
+**Done when:** manual or `grpcurl` check: create, read, events, history.
 
 ---
 
-## Этап 8 — Опционально (если осталось время)
+## Stage 6 — Testing and polish
 
-По разделу 10 ТЗ, не обязательно:
+- [ ] Emphasis on **domain tests** (from stage 3); add service tests with in-memory repo if useful.
+- [ ] Optional within ~8h: integration test for repo or server on SQLite.
+- [ ] Run `go test ./...`, fix races/context leaks.
+- [ ] Commit: `test: ...`.
 
-- [ ] Docker / docker-compose (приложение + БД).
-- [ ] Дополнительные unit-тесты.
-- [ ] Структурированное логирование.
-- [ ] Конфигурация через env / файл.
-
----
-
-## Порядок работы в сессиях с ИИ
-
-Рекомендуемый ритм:
-
-1. Открыть `plan.md`, отметить текущий этап.
-2. Запросить реализацию **только одного этапа** (или подэтапа), приложив ссылку на этот файл.
-3. После этапа — коммит в Git + короткая пометка в плане (чекбоксы).
-
-Так контекст остаётся небольшим, а прогресс прослеживается по чеклисту.
+**Done when:** spec §7 covered; status transitions guarded by tests.
 
 ---
 
-## Краткая сводка требований ТЗ (для сверки)
+## Stage 7 — README and handoff
 
-| Область | Требование |
-|--------|------------|
-| Транспорт | gRPC, свои `.proto`, сервер |
-| Архитектура | Домен / application / инфраструктура; ядро без зависимости от gRPC, конкретной БД, транспортных моделей |
-| Функции | Создать отправление, детали, добавить событие статуса, история событий |
-| Данные | Reference, origin, destination, current status, driver/unit, amount, driver revenue; стартовый статус `pending` |
-| Логика | Валидные переходы статусов, отказ от невалидных, текущий статус = последнее валидное событие |
-| Тесты | Создание, валидные и невалидные переходы; фокус на домене |
-| Сдача | Код в Git, README, осмысленная история коммитов |
+- [ ] **README** (required by spec): run service, run tests, architecture overview, design choices and **all assumptions**, sample RPC (`grpcurl` or client notes).
+- [ ] All `.proto` files in repo.
+- [ ] Git history: incremental commits, not one giant dump.
+- [ ] Final commit: `docs: readme` if needed.
+
+**Done when:** someone else can run and test from README alone.
+
+---
+
+## Stage 8 — Optional (spec §10)
+
+Not required:
+
+- [ ] Docker / compose (app + DB).
+- [ ] Extra unit tests.
+- [ ] Structured logging.
+- [ ] Config via env / file.
+
+---
+
+## Incremental workflow
+
+1. Open `plan.md`, note current stage.
+2. Implement **one stage** (or sub-step) at a time.
+3. After each stage: commit + tick checkboxes.
+
+Keeps context small and progress visible.
+
+---
+
+## Spec checklist (quick reference)
+
+| Area | Requirement |
+|------|-------------|
+| Transport | gRPC, own `.proto`, server |
+| Architecture | Domain / application / infrastructure; core independent of gRPC, concrete DB, transport DTOs |
+| Features | Create shipment, details, add status event, event history |
+| Data | Reference, origin, destination, status, driver/unit, amounts; start `pending` |
+| Logic | Valid transitions only; reject invalid; current status = latest valid event |
+| Tests | Create, valid/invalid transitions; focus on domain |
+| Deliverable | Code in Git, README, sensible commit history |

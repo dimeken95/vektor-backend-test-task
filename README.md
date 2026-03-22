@@ -1,28 +1,28 @@
 # Shipment gRPC
 
-Микросервис для тестового задания: отправления, статусы, история событий по gRPC.
+Small gRPC service for a take-home task: shipments, status workflow, event history.
 
-## Запуск локально
+## Run locally
 
-Нужен Go 1.23+. Если меняли `.proto`, понадобятся `protoc`, `protoc-gen-go`, `protoc-gen-go-grpc` (ниже есть команда).
+Go 1.23+. If you change `.proto`, install `protoc`, `protoc-gen-go`, and `protoc-gen-go-grpc` (command below).
 
 ```bash
 go run ./cmd/server
 ```
 
-По умолчанию слушает `:50051`, база — `data/shipments.db` (папку `data` создаст сам, если путь дефолтный).
+Default listen address `:50051`, SQLite at `data/shipments.db`. The `data` directory is created automatically when using the default DSN.
 
-### Переменные окружения
+### Environment
 
-`SHIPMENT_GRPC_ADDR` — адрес, по умолчанию `:50051`.
+`SHIPMENT_GRPC_ADDR` — listen address (default `:50051`).
 
-`SHIPMENT_DB_DSN` — строка подключения SQLite для `modernc.org/sqlite`, по умолчанию `file:data/shipments.db`.
+`SHIPMENT_DB_DSN` — SQLite DSN for `modernc.org/sqlite` (default `file:data/shipments.db`).
 
-`SHIPMENT_LOG_LEVEL` — `debug`, `info`, `warn`, `error`.
+`SHIPMENT_LOG_LEVEL` — `debug`, `info`, `warn`, or `error`.
 
-`SHIPMENT_LOG_FORMAT` — `text` или `json`. Если выставить `SHIPMENT_ENV=production` и формат не трогать, логи пойдут в JSON.
+`SHIPMENT_LOG_FORMAT` — `text` or `json`. If you set `SHIPMENT_ENV=production` and leave format unset, logs use JSON.
 
-Логи через `log/slog`.
+Logging uses `log/slog`.
 
 ## Docker
 
@@ -30,15 +30,15 @@ go run ./cmd/server
 docker compose up --build
 ```
 
-Порт 50051, данные в volume `shipment-data`.
+Port `50051`, data in volume `shipment-data`.
 
-## Тесты
+## Tests
 
 ```bash
 go test ./...
 ```
 
-Домен и сервис с заглушкой хранилища — обычные unit-тесты. Отдельно гоняются SQLite на файле во временной директории и полный цикл через gRPC поверх `bufconn` (см. `grpcadapter` и `sqlite`).
+Domain and service tests use an in-memory stub. SQLite integration uses a temp file; gRPC integration runs over `bufconn` with a real DB (see `grpcadapter` and `sqlite` packages).
 
 ## Proto → Go
 
@@ -52,27 +52,27 @@ protoc -I proto \
   proto/shipment/v1/shipment.proto
 ```
 
-Или `make proto`, если `make` есть.
+Or `make proto` if you have `make`.
 
-## Как устроено
+## Layout
 
-`internal/domain` — модель и правила переходов, без БД и без gRPC.
+`internal/domain` — model and transition rules; no DB or gRPC.
 
-`internal/application` — сервис и интерфейс репозитория.
+`internal/application` — service and repository interface.
 
-`internal/infrastructure/sqlite` — хранение.
+`internal/infrastructure/sqlite` — persistence.
 
-`internal/infrastructure/grpcadapter` — protobuf ↔ домен, коды ошибок.
+`internal/infrastructure/grpcadapter` — protobuf ↔ domain, error codes.
 
-`internal/config` — env и логгер.
+`internal/config` — env and logger.
 
-`api/shipment/v1` — сгенерированный код.
+`api/shipment/v1` — generated code.
 
-В `.proto` время — это `int64` миллисекунд UTC, без `google.protobuf.Timestamp`, чтобы не возиться с include-путями у `protoc`.
+Timestamps in `.proto` are `int64` UTC milliseconds, not `google.protobuf.Timestamp`, to avoid extra `protoc` include paths.
 
-## Правила по статусам
+## Status rules
 
-Старт — `PENDING`. Цепочка: `PICKED_UP` → `IN_TRANSIT` → `DELIVERED`. Из `PENDING`, `PICKED_UP`, `IN_TRANSIT` можно уйти в `CANCELLED`. После `DELIVERED` / `CANCELLED` дальше нельзя. Повтор того же статуса не принимаем. Суммы — целые минорные единицы. `reference_number` уникален.
+Start at `PENDING`. Chain: `PICKED_UP` → `IN_TRANSIT` → `DELIVERED`. From `PENDING`, `PICKED_UP`, or `IN_TRANSIT` you can go to `CANCELLED`. Nothing after `DELIVERED` or `CANCELLED`. Re-applying the same status is rejected. Money fields are minor units. `reference_number` is unique.
 
 ## grpcurl
 
@@ -81,4 +81,4 @@ grpcurl -plaintext -d '{"reference_number":"REF-001","origin":"Moscow","destinat
   localhost:50051 shipment.v1.ShipmentService/CreateShipment
 ```
 
-Дальше подставь `id` из ответа в остальные методы.
+Use the returned `id` for the other RPCs.
