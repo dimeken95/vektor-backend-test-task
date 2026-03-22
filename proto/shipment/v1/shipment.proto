@@ -1,0 +1,87 @@
+syntax = "proto3";
+
+package shipment.v1;
+
+option go_package = "vektor-test-task/api/shipment/v1;shipmentv1";
+
+// Shipment lifecycle statuses (aligned with domain).
+enum ShipmentStatus {
+  SHIPMENT_STATUS_UNSPECIFIED = 0;
+  SHIPMENT_STATUS_PENDING = 1;
+  SHIPMENT_STATUS_PICKED_UP = 2;
+  SHIPMENT_STATUS_IN_TRANSIT = 3;
+  SHIPMENT_STATUS_DELIVERED = 4;
+  SHIPMENT_STATUS_CANCELLED = 5;
+}
+
+message Shipment {
+  string id = 1;
+  string reference_number = 2;
+  string origin = 3;
+  string destination = 4;
+  ShipmentStatus current_status = 5;
+  string driver_id = 6;
+  string unit_id = 7;
+  // Amount in minor currency units (e.g. cents).
+  int64 amount_minor = 8;
+  int64 driver_revenue_minor = 9;
+  // Unix milliseconds in UTC.
+  int64 created_at_unix_ms = 10;
+  int64 updated_at_unix_ms = 11;
+}
+
+message StatusEvent {
+  int64 id = 1;
+  string shipment_id = 2;
+  ShipmentStatus status = 3;
+  int64 occurred_at_unix_ms = 4;
+}
+
+message CreateShipmentRequest {
+  string reference_number = 1;
+  string origin = 2;
+  string destination = 3;
+  string driver_id = 4;
+  string unit_id = 5;
+  int64 amount_minor = 6;
+  int64 driver_revenue_minor = 7;
+}
+
+message CreateShipmentResponse {
+  Shipment shipment = 1;
+}
+
+message GetShipmentRequest {
+  string id = 1;
+}
+
+message GetShipmentResponse {
+  Shipment shipment = 1;
+}
+
+message AddStatusEventRequest {
+  string shipment_id = 1;
+  ShipmentStatus status = 2;
+  // If zero, server uses current time.
+  int64 occurred_at_unix_ms = 3;
+}
+
+message AddStatusEventResponse {
+  Shipment shipment = 1;
+  StatusEvent event = 2;
+}
+
+message ListShipmentEventsRequest {
+  string shipment_id = 1;
+}
+
+message ListShipmentEventsResponse {
+  repeated StatusEvent events = 1;
+}
+
+service ShipmentService {
+  rpc CreateShipment(CreateShipmentRequest) returns (CreateShipmentResponse);
+  rpc GetShipment(GetShipmentRequest) returns (GetShipmentResponse);
+  rpc AddStatusEvent(AddStatusEventRequest) returns (AddStatusEventResponse);
+  rpc ListShipmentEvents(ListShipmentEventsRequest) returns (ListShipmentEventsResponse);
+}
