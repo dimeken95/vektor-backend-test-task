@@ -8,17 +8,17 @@ import (
 
 // Shipment is the aggregate root for tracking.
 type Shipment struct {
-	ID                uuid.UUID
-	ReferenceNumber   string
-	Origin            string
-	Destination       string
-	CurrentStatus     Status
-	DriverID          string
-	UnitID            string
-	AmountMinor       int64
+	ID                 uuid.UUID
+	ReferenceNumber    string
+	Origin             string
+	Destination        string
+	CurrentStatus      Status
+	DriverID           string
+	UnitID             string
+	AmountMinor        int64
 	DriverRevenueMinor int64
-	CreatedAt         time.Time
-	UpdatedAt         time.Time
+	CreatedAt          time.Time
+	UpdatedAt          time.Time
 }
 
 // StatusEvent is an append-only log entry for a status change.
