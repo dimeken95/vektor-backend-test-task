@@ -13,11 +13,14 @@ import (
 	"vektor-test-task/internal/infrastructure/sqlite"
 )
 
-func TestRepository_createShipment_roundTripAndEvents(t *testing.T) {
+func dsnInTemp(t *testing.T, name string) string {
+	t.Helper()
+	return "file:" + filepath.ToSlash(filepath.Join(t.TempDir(), name))
+}
+
+func TestRepo_insertAndReadBack(t *testing.T) {
 	ctx := context.Background()
-	dir := t.TempDir()
-	dsn := "file:" + filepath.ToSlash(filepath.Join(dir, "integration.db"))
-	repo, err := sqlite.Open(dsn)
+	repo, err := sqlite.Open(dsnInTemp(t, "a.db"))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -37,16 +40,15 @@ func TestRepository_createShipment_roundTripAndEvents(t *testing.T) {
 		t.Fatal(err)
 	}
 	if got.ReferenceNumber != "INT-REF" || got.CurrentStatus != domain.StatusPending {
-		t.Fatalf("got %+v", got)
+		t.Fatalf("%+v", got)
 	}
 
-	t2 := now.Add(time.Hour)
-	ev, err := s.ApplyTransition(domain.StatusPickedUp, t2)
+	ev, err := s.ApplyTransition(domain.StatusPickedUp, now.Add(time.Hour))
 	if err != nil {
 		t.Fatal(err)
 	}
-	mut := *s
-	if err := repo.AppendEvent(ctx, &mut, &ev); err != nil {
+	updated := *s
+	if err := repo.AppendEvent(ctx, &updated, &ev); err != nil {
 		t.Fatal(err)
 	}
 
@@ -55,7 +57,7 @@ func TestRepository_createShipment_roundTripAndEvents(t *testing.T) {
 		t.Fatal(err)
 	}
 	if again.CurrentStatus != domain.StatusPickedUp {
-		t.Fatalf("status %v", again.CurrentStatus)
+		t.Fatalf("want picked_up, got %v", again.CurrentStatus)
 	}
 
 	events, err := repo.ListEvents(ctx, s.ID)
@@ -63,56 +65,50 @@ func TestRepository_createShipment_roundTripAndEvents(t *testing.T) {
 		t.Fatal(err)
 	}
 	if len(events) != 2 {
-		t.Fatalf("events: %+v", events)
+		t.Fatalf("len=%d %+v", len(events), events)
 	}
 	if events[0].Status != domain.StatusPending || events[1].Status != domain.StatusPickedUp {
-		t.Fatalf("order/status: %+v", events)
+		t.Fatalf("%+v", events)
 	}
 }
 
-func TestRepository_duplicateReference(t *testing.T) {
+func TestRepo_uniqueReference(t *testing.T) {
 	ctx := context.Background()
-	dir := t.TempDir()
-	dsn := "file:" + filepath.ToSlash(filepath.Join(dir, "dup.db"))
-	repo, err := sqlite.Open(dsn)
+	repo, err := sqlite.Open(dsnInTemp(t, "dup.db"))
 	if err != nil {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { _ = repo.Close() })
 
 	now := time.Now().UTC()
-	s1, ev1, err := domain.NewShipment("SAME", "A", "B", "", "", 0, 0, now)
+	a, evA, err := domain.NewShipment("SAME", "A", "B", "", "", 0, 0, now)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err := repo.CreateShipment(ctx, s1, ev1); err != nil {
+	if err := repo.CreateShipment(ctx, a, evA); err != nil {
 		t.Fatal(err)
 	}
 
-	s2, ev2, err := domain.NewShipment("SAME", "A", "B", "", "", 0, 0, now)
+	b, evB, err := domain.NewShipment("SAME", "A", "B", "", "", 0, 0, now)
 	if err != nil {
 		t.Fatal(err)
 	}
-	err = repo.CreateShipment(ctx, s2, ev2)
-	if err == nil {
-		t.Fatal("expected error")
-	}
+	err = repo.CreateShipment(ctx, b, evB)
 	if !errors.Is(err, domain.ErrReferenceExists) {
-		t.Fatalf("want ErrReferenceExists, got %v", err)
+		t.Fatalf("got %v", err)
 	}
 }
 
-func TestRepository_notFound(t *testing.T) {
+func TestRepo_missingRow(t *testing.T) {
 	ctx := context.Background()
-	dir := t.TempDir()
-	dsn := "file:" + filepath.ToSlash(filepath.Join(dir, "nf.db"))
-	repo, err := sqlite.Open(dsn)
+	repo, err := sqlite.Open(dsnInTemp(t, "nf.db"))
 	if err != nil {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { _ = repo.Close() })
 
-	_, err = repo.GetByID(ctx, uuid.MustParse("00000000-0000-4000-8000-000000000001"))
+	id := uuid.MustParse("00000000-0000-4000-8000-000000000001")
+	_, err = repo.GetByID(ctx, id)
 	if !errors.Is(err, domain.ErrShipmentNotFound) {
 		t.Fatalf("got %v", err)
 	}

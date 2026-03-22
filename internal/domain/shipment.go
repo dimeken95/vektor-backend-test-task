@@ -6,7 +6,6 @@ import (
 	"github.com/google/uuid"
 )
 
-// Shipment is the aggregate root for tracking.
 type Shipment struct {
 	ID                 uuid.UUID
 	ReferenceNumber    string
@@ -21,7 +20,6 @@ type Shipment struct {
 	UpdatedAt          time.Time
 }
 
-// StatusEvent is an append-only log entry for a status change.
 type StatusEvent struct {
 	ID         int64
 	ShipmentID uuid.UUID
@@ -29,7 +27,6 @@ type StatusEvent struct {
 	OccurredAt time.Time
 }
 
-// NewShipment creates a shipment in StatusPending and the initial history event.
 func NewShipment(
 	referenceNumber, origin, destination, driverID, unitID string,
 	amountMinor, driverRevenueMinor int64,
@@ -72,7 +69,6 @@ func NewShipment(
 	return s, ev, nil
 }
 
-// ApplyTransition validates and applies a new status, returning the event to persist.
 func (s *Shipment) ApplyTransition(to Status, at time.Time) (StatusEvent, error) {
 	if to == StatusPending {
 		return StatusEvent{}, ErrInvalidTransition

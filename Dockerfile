@@ -1,4 +1,3 @@
-# Build static binary (modernc.org/sqlite is pure Go; CGO not required).
 FROM golang:1.23-alpine AS build
 WORKDIR /src
 COPY go.mod go.sum ./

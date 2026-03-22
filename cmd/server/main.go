@@ -21,11 +21,11 @@ import (
 func main() {
 	cfg, err := config.Load()
 	if err != nil {
-		slog.Error("config", slog.Any("err", err))
+		slog.Error("load config", slog.Any("err", err))
 		os.Exit(1)
 	}
 	if err := cfg.Validate(); err != nil {
-		slog.Error("config invalid", slog.Any("err", err))
+		slog.Error("bad config", slog.Any("err", err))
 		os.Exit(1)
 	}
 
@@ -34,23 +34,23 @@ func main() {
 
 	if dir := cfg.DefaultDataDir(); dir != "" {
 		if err := os.MkdirAll(dir, 0o755); err != nil {
-			log.Error("mkdir data", slog.Any("err", err))
+			log.Error("mkdir", slog.String("dir", dir), slog.Any("err", err))
 			os.Exit(1)
 		}
 	}
 
 	repo, err := sqlite.Open(cfg.SQLiteDSN)
 	if err != nil {
-		log.Error("open db", slog.Any("err", err))
+		log.Error("sqlite open", slog.Any("err", err))
 		os.Exit(1)
 	}
 	defer func() { _ = repo.Close() }()
 
-	appSvc := &application.ShipmentService{Repo: repo}
-	grpcSrv := grpc.NewServer(grpc.ChainUnaryInterceptor(
-		grpcadapter.UnaryLoggingInterceptor(log),
-	))
-	shipmentv1.RegisterShipmentServiceServer(grpcSrv, grpcadapter.NewServer(appSvc))
+	svc := &application.ShipmentService{Repo: repo}
+	grpcSrv := grpc.NewServer(
+		grpc.ChainUnaryInterceptor(grpcadapter.UnaryLoggingInterceptor(log)),
+	)
+	shipmentv1.RegisterShipmentServiceServer(grpcSrv, grpcadapter.NewServer(svc))
 
 	lis, err := net.Listen("tcp", cfg.GRPCListenAddr)
 	if err != nil {
@@ -59,34 +59,30 @@ func main() {
 	}
 
 	go func() {
-		log.Info("gRPC server started",
-			slog.String("addr", cfg.GRPCListenAddr),
-			slog.String("db_dsn", cfg.SQLiteDSN),
-		)
+		log.Info("listening", slog.String("addr", lis.Addr().String()))
 		if err := grpcSrv.Serve(lis); err != nil {
-			log.Error("serve stopped", slog.Any("err", err))
+			log.Error("grpc serve", slog.Any("err", err))
 			os.Exit(1)
 		}
 	}()
 
-	stop := make(chan os.Signal, 1)
-	signal.Notify(stop, syscall.SIGINT, syscall.SIGTERM)
-	<-stop
+	quit := make(chan os.Signal, 1)
+	signal.Notify(quit, syscall.SIGINT, syscall.SIGTERM)
+	<-quit
 
-	log.Info("shutdown signal received")
+	log.Info("stopping")
 
 	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
 	defer cancel()
-	done := make(chan struct{})
+	stopped := make(chan struct{})
 	go func() {
 		grpcSrv.GracefulStop()
-		close(done)
+		close(stopped)
 	}()
 	select {
-	case <-done:
+	case <-stopped:
 	case <-ctx.Done():
-		log.Warn("graceful stop timed out, forcing stop")
+		log.Warn("graceful timeout, hard stop")
 		grpcSrv.Stop()
 	}
-	log.Info("server stopped")
 }

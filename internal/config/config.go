@@ -7,7 +7,6 @@ import (
 	"strings"
 )
 
-// Config holds runtime settings loaded from the environment.
 type Config struct {
 	GRPCListenAddr string
 	SQLiteDSN      string
@@ -15,13 +14,6 @@ type Config struct {
 	LogJSON        bool
 }
 
-// Load reads configuration from environment variables.
-//
-// SHIPMENT_GRPC_ADDR      — gRPC listen address (default ":50051").
-// SHIPMENT_DB_DSN         — SQLite DSN for modernc driver (default "file:data/shipments.db").
-// SHIPMENT_LOG_LEVEL      — debug|info|warn|error (default info).
-// SHIPMENT_LOG_FORMAT     — text|json (default text; json if SHIPMENT_ENV=production).
-// SHIPMENT_ENV            — if "production", JSON logs by default.
 func Load() (Config, error) {
 	c := Config{
 		GRPCListenAddr: strings.TrimSpace(os.Getenv("SHIPMENT_GRPC_ADDR")),
@@ -52,7 +44,6 @@ func Load() (Config, error) {
 	return c, nil
 }
 
-// NewLogger builds a structured logger according to config.
 func NewLogger(c Config) *slog.Logger {
 	opts := &slog.HandlerOptions{Level: c.LogLevel}
 	var h slog.Handler
@@ -61,10 +52,9 @@ func NewLogger(c Config) *slog.Logger {
 	} else {
 		h = slog.NewTextHandler(os.Stdout, opts)
 	}
-	return slog.New(h).With(slog.String("service", "shipment-api"))
+	return slog.New(h)
 }
 
-// DefaultDataDir returns a relative directory to create when using the default SQLite path.
 func (c Config) DefaultDataDir() string {
 	if c.SQLiteDSN == "file:data/shipments.db" {
 		return "data"
@@ -72,13 +62,12 @@ func (c Config) DefaultDataDir() string {
 	return ""
 }
 
-// Validate returns an error if configuration is inconsistent.
 func (c Config) Validate() error {
 	if c.GRPCListenAddr == "" {
-		return fmt.Errorf("grpc listen addr is empty")
+		return fmt.Errorf("SHIPMENT_GRPC_ADDR is empty")
 	}
 	if c.SQLiteDSN == "" {
-		return fmt.Errorf("sqlite dsn is empty")
+		return fmt.Errorf("SHIPMENT_DB_DSN is empty")
 	}
 	return nil
 }

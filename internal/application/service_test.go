@@ -11,69 +11,68 @@ import (
 	"vektor-test-task/internal/domain"
 )
 
-type fakeRepo struct {
-	shipments map[uuid.UUID]*domain.Shipment
-	events    map[uuid.UUID][]domain.StatusEvent
-	byRef     map[string]uuid.UUID
-	nextEvID  int64
+// stubStore is just maps; enough for exercising the service.
+type stubStore struct {
+	byID  map[uuid.UUID]*domain.Shipment
+	byRef map[string]uuid.UUID
+	ev    map[uuid.UUID][]domain.StatusEvent
+	seq   int64
 }
 
-func newFakeRepo() *fakeRepo {
-	return &fakeRepo{
-		shipments: make(map[uuid.UUID]*domain.Shipment),
-		events:    make(map[uuid.UUID][]domain.StatusEvent),
-		byRef:     make(map[string]uuid.UUID),
+func newStub() *stubStore {
+	return &stubStore{
+		byID:  make(map[uuid.UUID]*domain.Shipment),
+		byRef: make(map[string]uuid.UUID),
+		ev:    make(map[uuid.UUID][]domain.StatusEvent),
 	}
 }
 
-func (f *fakeRepo) CreateShipment(ctx context.Context, s *domain.Shipment, initial domain.StatusEvent) error {
-	if _, ok := f.byRef[s.ReferenceNumber]; ok {
+func (m *stubStore) CreateShipment(ctx context.Context, s *domain.Shipment, initial domain.StatusEvent) error {
+	if _, exists := m.byRef[s.ReferenceNumber]; exists {
 		return domain.ErrReferenceExists
 	}
-	cp := *s
-	f.shipments[s.ID] = &cp
-	f.byRef[s.ReferenceNumber] = s.ID
-	f.nextEvID++
-	ev := initial
-	ev.ID = f.nextEvID
-	f.events[s.ID] = append(f.events[s.ID], ev)
+	cl := *s
+	m.byID[s.ID] = &cl
+	m.byRef[s.ReferenceNumber] = s.ID
+	m.seq++
+	initial.ID = m.seq
+	m.ev[s.ID] = append(m.ev[s.ID], initial)
 	return nil
 }
 
-func (f *fakeRepo) GetByID(ctx context.Context, id uuid.UUID) (*domain.Shipment, error) {
-	s, ok := f.shipments[id]
+func (m *stubStore) GetByID(ctx context.Context, id uuid.UUID) (*domain.Shipment, error) {
+	s, ok := m.byID[id]
 	if !ok {
 		return nil, domain.ErrShipmentNotFound
 	}
-	cp := *s
-	return &cp, nil
+	cl := *s
+	return &cl, nil
 }
 
-func (f *fakeRepo) AppendEvent(ctx context.Context, s *domain.Shipment, ev *domain.StatusEvent) error {
-	if _, ok := f.shipments[s.ID]; !ok {
+func (m *stubStore) AppendEvent(ctx context.Context, s *domain.Shipment, ev *domain.StatusEvent) error {
+	if _, ok := m.byID[s.ID]; !ok {
 		return domain.ErrShipmentNotFound
 	}
-	f.nextEvID++
-	ev.ID = f.nextEvID
-	cp := *s
-	f.shipments[s.ID] = &cp
-	f.events[s.ID] = append(f.events[s.ID], *ev)
+	m.seq++
+	ev.ID = m.seq
+	cl := *s
+	m.byID[s.ID] = &cl
+	m.ev[s.ID] = append(m.ev[s.ID], *ev)
 	return nil
 }
 
-func (f *fakeRepo) ListEvents(ctx context.Context, shipmentID uuid.UUID) ([]domain.StatusEvent, error) {
-	if _, ok := f.shipments[shipmentID]; !ok {
+func (m *stubStore) ListEvents(ctx context.Context, shipmentID uuid.UUID) ([]domain.StatusEvent, error) {
+	if _, ok := m.byID[shipmentID]; !ok {
 		return nil, domain.ErrShipmentNotFound
 	}
-	return append([]domain.StatusEvent(nil), f.events[shipmentID]...), nil
+	return append([]domain.StatusEvent(nil), m.ev[shipmentID]...), nil
 }
 
-func TestShipmentService_CreateAndGet(t *testing.T) {
-	t.Parallel()
-	clock := time.Date(2025, 1, 1, 0, 0, 0, 0, time.UTC)
+func TestService_createThenGet(t *testing.T) {
+	frozen := time.Date(2025, 1, 1, 0, 0, 0, 0, time.UTC)
 	svc := &ShipmentService{
-		Repo:  newFakeRepo(),
-		Clock: func() time.Time { return clock },
+		Repo:  newStub(),
+		Clock: func() time.Time { return frozen },
 	}
 	ctx := context.Background()
 	s, err := svc.CreateShipment(ctx, CreateShipmentInput{
@@ -92,62 +91,49 @@ func TestShipmentService_CreateAndGet(t *testing.T) {
 	}
 }
 
-func TestShipmentService_DuplicateReference(t *testing.T) {
-	t.Parallel()
-	svc := &ShipmentService{Repo: newFakeRepo(), Clock: func() time.Time { return time.Now().UTC() }}
+func TestService_duplicateRef(t *testing.T) {
+	svc := &ShipmentService{Repo: newStub(), Clock: func() time.Time { return time.Now().UTC() }}
 	ctx := context.Background()
 	in := CreateShipmentInput{ReferenceNumber: "R", Origin: "A", Destination: "B"}
-	_, err := svc.CreateShipment(ctx, in)
-	if err != nil {
+	if _, err := svc.CreateShipment(ctx, in); err != nil {
 		t.Fatal(err)
 	}
-	_, err = svc.CreateShipment(ctx, in)
+	_, err := svc.CreateShipment(ctx, in)
 	if !errors.Is(err, domain.ErrReferenceExists) {
-		t.Fatalf("want ErrReferenceExists, got %v", err)
+		t.Fatalf("got %v", err)
 	}
 }
 
-func TestShipmentService_AddStatusEvent_InvalidTransition(t *testing.T) {
-	t.Parallel()
+func TestService_badStatusJump(t *testing.T) {
 	now := time.Date(2025, 1, 1, 0, 0, 0, 0, time.UTC)
-	svc := &ShipmentService{Repo: newFakeRepo(), Clock: func() time.Time { return now }}
+	svc := &ShipmentService{Repo: newStub(), Clock: func() time.Time { return now }}
 	ctx := context.Background()
-	s, err := svc.CreateShipment(ctx, CreateShipmentInput{
-		ReferenceNumber: "R", Origin: "A", Destination: "B",
-	})
+	s, err := svc.CreateShipment(ctx, CreateShipmentInput{ReferenceNumber: "R", Origin: "A", Destination: "B"})
 	if err != nil {
 		t.Fatal(err)
 	}
 	_, _, err = svc.AddStatusEvent(ctx, s.ID, domain.StatusDelivered, now)
 	if !errors.Is(err, domain.ErrInvalidTransition) {
-		t.Fatalf("want ErrInvalidTransition, got %v", err)
+		t.Fatalf("got %v", err)
 	}
 }
 
-func TestShipmentService_ListEvents_Order(t *testing.T) {
-	t.Parallel()
+func TestService_eventOrder(t *testing.T) {
 	now := time.Date(2025, 1, 1, 0, 0, 0, 0, time.UTC)
-	svc := &ShipmentService{Repo: newFakeRepo(), Clock: func() time.Time { return now }}
+	svc := &ShipmentService{Repo: newStub(), Clock: func() time.Time { return now }}
 	ctx := context.Background()
-	s, err := svc.CreateShipment(ctx, CreateShipmentInput{
-		ReferenceNumber: "R", Origin: "A", Destination: "B",
-	})
+	s, err := svc.CreateShipment(ctx, CreateShipmentInput{ReferenceNumber: "R", Origin: "A", Destination: "B"})
 	if err != nil {
 		t.Fatal(err)
 	}
-	t1 := now.Add(time.Minute)
-	_, _, err = svc.AddStatusEvent(ctx, s.ID, domain.StatusPickedUp, t1)
-	if err != nil {
+	if _, _, err := svc.AddStatusEvent(ctx, s.ID, domain.StatusPickedUp, now.Add(time.Minute)); err != nil {
 		t.Fatal(err)
 	}
 	evs, err := svc.ListEvents(ctx, s.ID)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if len(evs) != 2 {
-		t.Fatalf("len %d", len(evs))
-	}
-	if evs[0].Status != domain.StatusPending || evs[1].Status != domain.StatusPickedUp {
+	if len(evs) != 2 || evs[0].Status != domain.StatusPending || evs[1].Status != domain.StatusPickedUp {
 		t.Fatalf("%+v", evs)
 	}
 }

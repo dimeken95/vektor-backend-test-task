@@ -5,7 +5,7 @@ import (
 	"testing"
 )
 
-func TestLoad_defaults(t *testing.T) {
+func TestLoad_emptyEnvUsesDefaults(t *testing.T) {
 	t.Setenv("SHIPMENT_GRPC_ADDR", "")
 	t.Setenv("SHIPMENT_DB_DSN", "")
 	t.Setenv("SHIPMENT_LOG_LEVEL", "")
@@ -26,7 +26,7 @@ func TestLoad_defaults(t *testing.T) {
 	}
 }
 
-func TestLoad_productionJSONLogs(t *testing.T) {
+func TestLoad_productionForcesJSON(t *testing.T) {
 	t.Setenv("SHIPMENT_ENV", "production")
 	t.Setenv("SHIPMENT_LOG_FORMAT", "")
 	c, err := Load()
@@ -34,11 +34,11 @@ func TestLoad_productionJSONLogs(t *testing.T) {
 		t.Fatal(err)
 	}
 	if !c.LogJSON {
-		t.Fatal("expected JSON logs in production")
+		t.Fatal("expected json logging")
 	}
 }
 
-func TestLoad_explicitJSON(t *testing.T) {
+func TestLoad_logFormatJSON(t *testing.T) {
 	t.Setenv("SHIPMENT_LOG_FORMAT", "json")
 	t.Setenv("SHIPMENT_ENV", "")
 	c, err := Load()
@@ -46,12 +46,10 @@ func TestLoad_explicitJSON(t *testing.T) {
 		t.Fatal(err)
 	}
 	if !c.LogJSON {
-		t.Fatal("expected JSON")
+		t.Fatal("expected json")
 	}
 }
 
-func TestNewLogger_smoke(t *testing.T) {
-	c := Config{LogLevel: slog.LevelWarn, LogJSON: true}
-	log := NewLogger(c)
-	log.Warn("smoke")
+func TestNewLogger_noPanic(t *testing.T) {
+	_ = NewLogger(Config{LogLevel: slog.LevelError, LogJSON: true})
 }

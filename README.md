@@ -1,28 +1,28 @@
-# Shipment Tracking gRPC Service
+# Shipment gRPC
 
-Тестовое задание: микросервис учёта отправлений и истории смены статусов по gRPC.
+Микросервис для тестового задания: отправления, статусы, история событий по gRPC.
 
-## Запуск
+## Запуск локально
 
-Требования: Go 1.23+, при изменении `.proto` — `protoc` и плагины `protoc-gen-go`, `protoc-gen-go-grpc` (см. ниже).
+Нужен Go 1.23+. Если меняли `.proto`, понадобятся `protoc`, `protoc-gen-go`, `protoc-gen-go-grpc` (ниже есть команда).
 
 ```bash
 go run ./cmd/server
 ```
 
-По умолчанию слушает `:50051`, SQLite-файл — `data/shipments.db` (каталог `data` создаётся автоматически).
+По умолчанию слушает `:50051`, база — `data/shipments.db` (папку `data` создаст сам, если путь дефолтный).
 
-Переменные окружения (конфигурация в `internal/config`):
+### Переменные окружения
 
-| Переменная | Назначение | По умолчанию |
-|------------|------------|--------------|
-| `SHIPMENT_GRPC_ADDR` | Адрес прослушивания gRPC | `:50051` |
-| `SHIPMENT_DB_DSN` | DSN SQLite (`modernc.org/sqlite`) | `file:data/shipments.db` |
-| `SHIPMENT_LOG_LEVEL` | `debug` / `info` / `warn` / `error` | `info` |
-| `SHIPMENT_LOG_FORMAT` | `text` или `json` | `text` |
-| `SHIPMENT_ENV` | Если `production`, лог по умолчанию JSON | — |
+`SHIPMENT_GRPC_ADDR` — адрес, по умолчанию `:50051`.
 
-Логи структурированы через стандартный `log/slog` (текст или JSON). Для локального запуска с дефолтным DSN каталог `data` создаётся автоматически.
+`SHIPMENT_DB_DSN` — строка подключения SQLite для `modernc.org/sqlite`, по умолчанию `file:data/shipments.db`.
+
+`SHIPMENT_LOG_LEVEL` — `debug`, `info`, `warn`, `error`.
+
+`SHIPMENT_LOG_FORMAT` — `text` или `json`. Если выставить `SHIPMENT_ENV=production` и формат не трогать, логи пойдут в JSON.
+
+Логи через `log/slog`.
 
 ## Docker
 
@@ -30,7 +30,7 @@ go run ./cmd/server
 docker compose up --build
 ```
 
-Сервис на порту `50051`, данные в volume `shipment-data` (`/app/data` в контейнере).
+Порт 50051, данные в volume `shipment-data`.
 
 ## Тесты
 
@@ -38,53 +38,47 @@ docker compose up --build
 go test ./...
 ```
 
-- **Домен**: `internal/domain` — жизненный цикл и таблица переходов.
-- **Application**: `internal/application` — сценарии с in-memory репозиторием.
-- **Интеграция SQLite**: `internal/infrastructure/sqlite` — реальный файл БД во временном каталоге.
-- **Интеграция gRPC**: `internal/infrastructure/grpcadapter` — bufconn + реальный SQLite, полный сценарий RPC.
+Домен и сервис с заглушкой хранилища — обычные unit-тесты. Отдельно гоняются SQLite на файле во временной директории и полный цикл через gRPC поверх `bufconn` (см. `grpcadapter` и `sqlite`).
 
-## Генерация кода из Proto
-
-После правок в `proto/shipment/v1/shipment.proto`:
+## Proto → Go
 
 ```bash
-# плагины в PATH (обычно $(go env GOPATH)/bin)
 go install google.golang.org/protobuf/cmd/protoc-gen-go@v1.36.6
 go install google.golang.org/grpc/cmd/protoc-gen-go-grpc@latest
-
-mkdir -p api/shipment/v1   # Linux/macOS; в PowerShell: New-Item -ItemType Directory -Force -Path api/shipment/v1
+mkdir -p api/shipment/v1
 protoc -I proto \
   --go_out=api --go_opt=module=vektor-test-task/api \
   --go-grpc_out=api --go-grpc_opt=module=vektor-test-task/api \
   proto/shipment/v1/shipment.proto
 ```
 
-На Windows при установленном `make` можно вызвать `make proto` (см. `Makefile`).
+Или `make proto`, если `make` есть.
 
-## Архитектура
+## Как устроено
 
-- **`internal/domain`** — сущности `Shipment` / `StatusEvent`, граф допустимых переходов, ошибки. Не зависит от gRPC и БД.
-- **`internal/application`** — сценарии и порт `Repository`; оркестрация без деталей хранения.
-- **`internal/infrastructure/sqlite`** — реализация репозитория (SQLite, транзакции при создании и при добавлении события).
-- **`internal/infrastructure/grpcadapter`** — маппинг protobuf ↔ домен, коды gRPC.
-- **`api/shipment/v1`** — сгенерированные типы и сервис из `.proto`.
-- **`internal/config`** — загрузка настроек из окружения, фабрика логгера, юнит-тесты на значения по умолчанию.
-- **`cmd/server`** — сборка зависимостей, `slog`, gRPC с интерцептором логирования вызовов.
+`internal/domain` — модель и правила переходов, без БД и без gRPC.
 
-## Допущения и правила
+`internal/application` — сервис и интерфейс репозитория.
 
-1. **Статусы** (как в proto): `PENDING` (начальный) → `PICKED_UP` → `IN_TRANSIT` → `DELIVERED`; из `PENDING`, `PICKED_UP`, `IN_TRANSIT` допустим переход в `CANCELLED`. Терминальные: `DELIVERED`, `CANCELLED`.
-2. **Повтор того же статуса** отклоняется (`ErrDuplicateStatus`). Переход в `PENDING` после создания запрещён.
-3. **Деньги** хранятся как целые **минорные единицы** (`amount_minor`, `driver_revenue_minor`).
-4. **Время в API** — Unix-миллисекунды в UTC; в `AddStatusEvent` нулевое значение означает «сейчас» (по часам сервиса).
-5. **`reference_number`** уникален в БД.
-6. В `.proto` намеренно не используются `google.protobuf.Timestamp`, чтобы генерация не требовала дополнительных include-путей для `protoc`.
+`internal/infrastructure/sqlite` — хранение.
 
-## Пример вызова (grpcurl)
+`internal/infrastructure/grpcadapter` — protobuf ↔ домен, коды ошибок.
+
+`internal/config` — env и логгер.
+
+`api/shipment/v1` — сгенерированный код.
+
+В `.proto` время — это `int64` миллисекунд UTC, без `google.protobuf.Timestamp`, чтобы не возиться с include-путями у `protoc`.
+
+## Правила по статусам
+
+Старт — `PENDING`. Цепочка: `PICKED_UP` → `IN_TRANSIT` → `DELIVERED`. Из `PENDING`, `PICKED_UP`, `IN_TRANSIT` можно уйти в `CANCELLED`. После `DELIVERED` / `CANCELLED` дальше нельзя. Повтор того же статуса не принимаем. Суммы — целые минорные единицы. `reference_number` уникален.
+
+## grpcurl
 
 ```bash
 grpcurl -plaintext -d '{"reference_number":"REF-001","origin":"Moscow","destination":"SPb","driver_id":"d1","unit_id":"u1","amount_minor":10000,"driver_revenue_minor":800}' \
   localhost:50051 shipment.v1.ShipmentService/CreateShipment
 ```
 
-Дальше подставьте `id` из ответа в `GetShipment`, `AddStatusEvent`, `ListShipmentEvents`.
+Дальше подставь `id` из ответа в остальные методы.

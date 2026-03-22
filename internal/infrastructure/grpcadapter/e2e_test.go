@@ -19,10 +19,9 @@ import (
 	"vektor-test-task/internal/infrastructure/sqlite"
 )
 
-func TestE2E_CreateGetEventsOverGRPC(t *testing.T) {
+func TestGRPC_overBufconn(t *testing.T) {
 	ctx := context.Background()
-	dir := t.TempDir()
-	dsn := "file:" + filepath.ToSlash(filepath.Join(dir, "e2e.db"))
+	dsn := "file:" + filepath.ToSlash(filepath.Join(t.TempDir(), "grpc.db"))
 	repo, err := sqlite.Open(dsn)
 	if err != nil {
 		t.Fatal(err)
@@ -32,19 +31,15 @@ func TestE2E_CreateGetEventsOverGRPC(t *testing.T) {
 	now := time.Date(2025, 7, 1, 12, 0, 0, 0, time.UTC)
 	svc := &application.ShipmentService{Repo: repo, Clock: func() time.Time { return now }}
 
-	log := slog.New(slog.NewTextHandler(io.Discard, &slog.HandlerOptions{Level: slog.LevelDebug}))
-	srv := grpc.NewServer(grpc.ChainUnaryInterceptor(grpcadapter.UnaryLoggingInterceptor(log)))
+	discard := slog.New(slog.NewTextHandler(io.Discard, &slog.HandlerOptions{Level: slog.LevelError}))
+	srv := grpc.NewServer(grpc.ChainUnaryInterceptor(grpcadapter.UnaryLoggingInterceptor(discard)))
 	shipmentv1.RegisterShipmentServiceServer(srv, grpcadapter.NewServer(svc))
 
 	lis := bufconn.Listen(1024 * 1024)
-	go func() {
-		if err := srv.Serve(lis); err != nil {
-			t.Logf("serve: %v", err)
-		}
-	}()
-	t.Cleanup(func() { srv.Stop() })
+	go func() { _ = srv.Serve(lis) }()
+	t.Cleanup(srv.Stop)
 
-	conn, err := grpc.DialContext(ctx, "bufnet",
+	conn, err := grpc.DialContext(ctx, "buf",
 		grpc.WithContextDialer(func(context.Context, string) (net.Conn, error) { return lis.Dial() }),
 		grpc.WithTransportCredentials(insecure.NewCredentials()),
 	)
@@ -53,9 +48,9 @@ func TestE2E_CreateGetEventsOverGRPC(t *testing.T) {
 	}
 	t.Cleanup(func() { _ = conn.Close() })
 
-	client := shipmentv1.NewShipmentServiceClient(conn)
+	cli := shipmentv1.NewShipmentServiceClient(conn)
 
-	createResp, err := client.CreateShipment(ctx, &shipmentv1.CreateShipmentRequest{
+	created, err := cli.CreateShipment(ctx, &shipmentv1.CreateShipmentRequest{
 		ReferenceNumber:    "E2E-1",
 		Origin:             "X",
 		Destination:        "Y",
@@ -67,30 +62,29 @@ func TestE2E_CreateGetEventsOverGRPC(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	id := createResp.GetShipment().GetId()
+	id := created.GetShipment().GetId()
 
-	getResp, err := client.GetShipment(ctx, &shipmentv1.GetShipmentRequest{Id: id})
+	got, err := cli.GetShipment(ctx, &shipmentv1.GetShipmentRequest{Id: id})
 	if err != nil {
 		t.Fatal(err)
 	}
-	if getResp.GetShipment().GetCurrentStatus() != shipmentv1.ShipmentStatus_SHIPMENT_STATUS_PENDING {
-		t.Fatalf("status %v", getResp.GetShipment().GetCurrentStatus())
+	if got.GetShipment().GetCurrentStatus() != shipmentv1.ShipmentStatus_SHIPMENT_STATUS_PENDING {
+		t.Fatal("expected pending")
 	}
 
-	_, err = client.AddStatusEvent(ctx, &shipmentv1.AddStatusEventRequest{
+	if _, err := cli.AddStatusEvent(ctx, &shipmentv1.AddStatusEventRequest{
 		ShipmentId:       id,
 		Status:           shipmentv1.ShipmentStatus_SHIPMENT_STATUS_PICKED_UP,
 		OccurredAtUnixMs: now.Add(time.Minute).UnixMilli(),
-	})
-	if err != nil {
+	}); err != nil {
 		t.Fatal(err)
 	}
 
-	listResp, err := client.ListShipmentEvents(ctx, &shipmentv1.ListShipmentEventsRequest{ShipmentId: id})
+	list, err := cli.ListShipmentEvents(ctx, &shipmentv1.ListShipmentEventsRequest{ShipmentId: id})
 	if err != nil {
 		t.Fatal(err)
 	}
-	if len(listResp.GetEvents()) != 2 {
-		t.Fatalf("events: %v", listResp.GetEvents())
+	if n := len(list.GetEvents()); n != 2 {
+		t.Fatalf("want 2 events, got %d", n)
 	}
 }

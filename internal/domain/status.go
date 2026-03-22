@@ -1,6 +1,6 @@
 package domain
 
-// Status is the shipment lifecycle state (values match proto enum 1..5, excluding UNSPECIFIED).
+// Values line up with protobuf enum (1..5).
 type Status int
 
 const (
@@ -11,7 +11,6 @@ const (
 	StatusCancelled
 )
 
-// CanTransition reports whether moving from -> to is allowed.
 func CanTransition(from, to Status) bool {
 	if from == to {
 		return false
@@ -30,7 +29,6 @@ func CanTransition(from, to Status) bool {
 	}
 }
 
-// IsTerminal is true when no further transitions are allowed.
 func IsTerminal(s Status) bool {
 	return s == StatusDelivered || s == StatusCancelled
 }

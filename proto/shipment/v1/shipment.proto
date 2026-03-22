@@ -4,7 +4,6 @@ package shipment.v1;
 
 option go_package = "vektor-test-task/api/shipment/v1;shipmentv1";
 
-// Shipment lifecycle statuses (aligned with domain).
 enum ShipmentStatus {
   SHIPMENT_STATUS_UNSPECIFIED = 0;
   SHIPMENT_STATUS_PENDING = 1;
@@ -22,10 +21,8 @@ message Shipment {
   ShipmentStatus current_status = 5;
   string driver_id = 6;
   string unit_id = 7;
-  // Amount in minor currency units (e.g. cents).
   int64 amount_minor = 8;
   int64 driver_revenue_minor = 9;
-  // Unix milliseconds in UTC.
   int64 created_at_unix_ms = 10;
   int64 updated_at_unix_ms = 11;
 }
@@ -62,7 +59,6 @@ message GetShipmentResponse {
 message AddStatusEventRequest {
   string shipment_id = 1;
   ShipmentStatus status = 2;
-  // If zero, server uses current time.
   int64 occurred_at_unix_ms = 3;
 }
 

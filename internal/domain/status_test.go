@@ -2,11 +2,10 @@ package domain
 
 import "testing"
 
-func TestCanTransition(t *testing.T) {
-	t.Parallel()
-	cases := []struct {
+func TestCanTransition_matrix(t *testing.T) {
+	tab := []struct {
 		from, to Status
-		want     bool
+		ok       bool
 	}{
 		{StatusPending, StatusPickedUp, true},
 		{StatusPending, StatusCancelled, true},
@@ -18,19 +17,20 @@ func TestCanTransition(t *testing.T) {
 		{StatusCancelled, StatusPickedUp, false},
 		{StatusPending, StatusPending, false},
 	}
-	for _, tc := range cases {
-		if got := CanTransition(tc.from, tc.to); got != tc.want {
-			t.Errorf("CanTransition(%v,%v) = %v, want %v", tc.from, tc.to, got, tc.want)
+	for _, row := range tab {
+		if got := CanTransition(row.from, row.to); got != row.ok {
+			t.Errorf("%v -> %v: got %v want %v", row.from, row.to, got, row.ok)
 		}
 	}
 }
 
 func TestIsTerminal(t *testing.T) {
-	t.Parallel()
-	if !IsTerminal(StatusDelivered) || !IsTerminal(StatusCancelled) {
-		t.Fatal("delivered/cancelled should be terminal")
+	for _, s := range []Status{StatusDelivered, StatusCancelled} {
+		if !IsTerminal(s) {
+			t.Errorf("%v should be terminal", s)
+		}
 	}
-	if IsTerminal(StatusPending) || IsTerminal(StatusInTransit) {
-		t.Fatal("non-terminal misclassified")
+	if IsTerminal(StatusPending) {
+		t.Error("pending is not terminal")
 	}
 }

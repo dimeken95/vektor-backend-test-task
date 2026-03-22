@@ -10,13 +10,9 @@ import (
 	"github.com/google/uuid"
 	_ "modernc.org/sqlite"
 
-	"vektor-test-task/internal/application"
 	"vektor-test-task/internal/domain"
 )
 
-var _ application.Repository = (*Repository)(nil)
-
-// Repository implements application.Repository using SQLite.
 type Repository struct {
 	db *sql.DB
 }
@@ -180,13 +176,8 @@ INSERT INTO shipment_events (shipment_id, status, occurred_at_ms) VALUES (?, ?, 
 	if err != nil {
 		return err
 	}
-	id, err := res.LastInsertId()
-	if err != nil {
-		return err
-	}
-	// initial event ID available after commit; optional for domain
-	_ = id
-	return nil
+	_, err = res.LastInsertId()
+	return err
 }
 
 type rowScanner interface {

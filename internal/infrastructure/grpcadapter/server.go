@@ -14,7 +14,6 @@ import (
 	"vektor-test-task/internal/domain"
 )
 
-// Server implements shipment gRPC API; transport-only mapping and status codes.
 type Server struct {
 	shipmentv1.UnimplementedShipmentServiceServer
 	svc *application.ShipmentService
@@ -38,65 +37,63 @@ func (s *Server) CreateShipment(ctx context.Context, req *shipmentv1.CreateShipm
 		DriverRevenueMinor: req.GetDriverRevenueMinor(),
 	})
 	if err != nil {
-		return nil, mapDomainErr(err)
+		return nil, statusFromDomain(err)
 	}
-	return &shipmentv1.CreateShipmentResponse{Shipment: domainShipmentToProto(sh)}, nil
+	return &shipmentv1.CreateShipmentResponse{Shipment: shipmentToProto(sh)}, nil
 }
 
 func (s *Server) GetShipment(ctx context.Context, req *shipmentv1.GetShipmentRequest) (*shipmentv1.GetShipmentResponse, error) {
 	id, err := uuid.Parse(req.GetId())
 	if err != nil {
-		return nil, status.Error(codes.InvalidArgument, "invalid shipment id")
+		return nil, status.Error(codes.InvalidArgument, "bad shipment id")
 	}
 	sh, err := s.svc.GetShipment(ctx, id)
 	if err != nil {
-		return nil, mapDomainErr(err)
+		return nil, statusFromDomain(err)
 	}
-	return &shipmentv1.GetShipmentResponse{Shipment: domainShipmentToProto(sh)}, nil
+	return &shipmentv1.GetShipmentResponse{Shipment: shipmentToProto(sh)}, nil
 }
 
 func (s *Server) AddStatusEvent(ctx context.Context, req *shipmentv1.AddStatusEventRequest) (*shipmentv1.AddStatusEventResponse, error) {
 	sid, err := uuid.Parse(req.GetShipmentId())
 	if err != nil {
-		return nil, status.Error(codes.InvalidArgument, "invalid shipment id")
+		return nil, status.Error(codes.InvalidArgument, "bad shipment id")
 	}
-	st, err := protoToDomainStatus(req.GetStatus())
+	st, err := statusFromProto(req.GetStatus())
 	if err != nil {
-		return nil, mapDomainErr(err)
+		return nil, statusFromDomain(err)
 	}
-	var t time.Time
-	if req.GetOccurredAtUnixMs() == 0 {
-		t = s.svc.Now()
-	} else {
-		t = time.UnixMilli(req.GetOccurredAtUnixMs()).UTC()
+	when := s.svc.Now()
+	if ms := req.GetOccurredAtUnixMs(); ms != 0 {
+		when = time.UnixMilli(ms).UTC()
 	}
-	sh, ev, err := s.svc.AddStatusEvent(ctx, sid, st, t)
+	sh, ev, err := s.svc.AddStatusEvent(ctx, sid, st, when)
 	if err != nil {
-		return nil, mapDomainErr(err)
+		return nil, statusFromDomain(err)
 	}
 	return &shipmentv1.AddStatusEventResponse{
-		Shipment: domainShipmentToProto(sh),
-		Event:    domainEventToProto(ev),
+		Shipment: shipmentToProto(sh),
+		Event:    eventToProto(ev),
 	}, nil
 }
 
 func (s *Server) ListShipmentEvents(ctx context.Context, req *shipmentv1.ListShipmentEventsRequest) (*shipmentv1.ListShipmentEventsResponse, error) {
 	sid, err := uuid.Parse(req.GetShipmentId())
 	if err != nil {
-		return nil, status.Error(codes.InvalidArgument, "invalid shipment id")
+		return nil, status.Error(codes.InvalidArgument, "bad shipment id")
 	}
 	events, err := s.svc.ListEvents(ctx, sid)
 	if err != nil {
-		return nil, mapDomainErr(err)
+		return nil, statusFromDomain(err)
 	}
-	out := make([]*shipmentv1.StatusEvent, 0, len(events))
+	out := make([]*shipmentv1.StatusEvent, len(events))
 	for i := range events {
-		out = append(out, domainEventToProto(events[i]))
+		out[i] = eventToProto(events[i])
 	}
 	return &shipmentv1.ListShipmentEventsResponse{Events: out}, nil
 }
 
-func mapDomainErr(err error) error {
+func statusFromDomain(err error) error {
 	switch {
 	case errors.Is(err, domain.ErrShipmentNotFound):
 		return status.Error(codes.NotFound, err.Error())
@@ -117,7 +114,7 @@ func mapDomainErr(err error) error {
 	}
 }
 
-func protoToDomainStatus(s shipmentv1.ShipmentStatus) (domain.Status, error) {
+func statusFromProto(s shipmentv1.ShipmentStatus) (domain.Status, error) {
 	switch s {
 	case shipmentv1.ShipmentStatus_SHIPMENT_STATUS_PENDING:
 		return domain.StatusPending, nil
@@ -134,7 +131,7 @@ func protoToDomainStatus(s shipmentv1.ShipmentStatus) (domain.Status, error) {
 	}
 }
 
-func domainStatusToProto(s domain.Status) shipmentv1.ShipmentStatus {
+func statusToProto(s domain.Status) shipmentv1.ShipmentStatus {
 	switch s {
 	case domain.StatusPending:
 		return shipmentv1.ShipmentStatus_SHIPMENT_STATUS_PENDING
@@ -151,13 +148,13 @@ func domainStatusToProto(s domain.Status) shipmentv1.ShipmentStatus {
 	}
 }
 
-func domainShipmentToProto(s *domain.Shipment) *shipmentv1.Shipment {
+func shipmentToProto(s *domain.Shipment) *shipmentv1.Shipment {
 	return &shipmentv1.Shipment{
 		Id:                 s.ID.String(),
 		ReferenceNumber:    s.ReferenceNumber,
 		Origin:             s.Origin,
 		Destination:        s.Destination,
-		CurrentStatus:      domainStatusToProto(s.CurrentStatus),
+		CurrentStatus:      statusToProto(s.CurrentStatus),
 		DriverId:           s.DriverID,
 		UnitId:             s.UnitID,
 		AmountMinor:        s.AmountMinor,
@@ -167,11 +164,11 @@ func domainShipmentToProto(s *domain.Shipment) *shipmentv1.Shipment {
 	}
 }
 
-func domainEventToProto(ev domain.StatusEvent) *shipmentv1.StatusEvent {
+func eventToProto(ev domain.StatusEvent) *shipmentv1.StatusEvent {
 	return &shipmentv1.StatusEvent{
 		Id:               ev.ID,
 		ShipmentId:       ev.ShipmentID.String(),
-		Status:           domainStatusToProto(ev.Status),
+		Status:           statusToProto(ev.Status),
 		OccurredAtUnixMs: ev.OccurredAt.UnixMilli(),
 	}
 }

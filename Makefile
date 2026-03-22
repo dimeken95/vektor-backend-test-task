@@ -10,9 +10,6 @@ proto:
 		--go-grpc_out=api --go-grpc_opt=module=vektor-test-task/api \
 		proto/shipment/v1/shipment.proto
 
-# If include path for well-known types fails on your machine, install googleapis or use:
-# protoc -I proto -I third_party/googleapis ...
-
 build:
 	go build -o bin/server ./cmd/server
 
